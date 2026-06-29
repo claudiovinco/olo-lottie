@@ -1,0 +1,7 @@
+# Files excluded from the distributed plugin ZIP (git archive / build export).
+/.gitignore     export-ignore
+/.gitattributes export-ignore
+/.claude        export-ignore
+/node_modules   export-ignore
+/package-lock.json export-ignore
+/.github        export-ignore

@@ -9,6 +9,39 @@ class Olo_Lottie_Block {
     public function __construct() {
         add_action('init', [$this, 'register_block']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_frontend']);
+        add_shortcode('olo_lottie', [$this, 'render_shortcode']);
+    }
+
+    public function render_shortcode($atts) {
+        $atts = shortcode_atts([
+            'id' => 0,
+            'width' => '100%',
+            'height' => 'auto',
+            'loop' => 'true',
+            'autoplay' => 'true',
+        ], $atts, 'olo_lottie');
+
+        $id = intval($atts['id']);
+        if (!$id) {
+            return '';
+        }
+
+        // Enqueue player on shortcode use
+        wp_enqueue_script(
+            'olo-lottie-player',
+            OLO_LOTTIE_URL . 'build/player.js',
+            [],
+            OLO_LOTTIE_VERSION,
+            true
+        );
+
+        return $this->render_block([
+            'animationId' => $id,
+            'width' => $atts['width'],
+            'height' => $atts['height'],
+            'loop' => $atts['loop'] !== 'false',
+            'autoplay' => $atts['autoplay'] !== 'false',
+        ]);
     }
 
     public function register_block() {
@@ -20,7 +53,8 @@ class Olo_Lottie_Block {
             'olo-lottie-block',
             OLO_LOTTIE_URL . 'build/block.js',
             ['wp-blocks', 'wp-element', 'wp-editor', 'wp-components', 'wp-i18n'],
-            OLO_LOTTIE_VERSION
+            OLO_LOTTIE_VERSION,
+            true
         );
 
         register_block_type('olo-lottie/player', [

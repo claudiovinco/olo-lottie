@@ -39,17 +39,23 @@ class Olo_Lottie_Admin {
             'restUrl' => rest_url('olo-lottie/v1/'),
             'nonce' => wp_create_nonce('wp_rest'),
             'pluginUrl' => OLO_LOTTIE_URL,
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only admin navigation param (which animation to load), intval-sanitized, no state change.
             'animationId' => isset($_GET['id']) ? intval($_GET['id']) : 0,
         ];
 
-        $version = defined('WP_DEBUG') && WP_DEBUG ? time() : OLO_LOTTIE_VERSION;
+        $editor_js = OLO_LOTTIE_PATH . 'build/editor.js';
+        $editor_css = OLO_LOTTIE_PATH . 'assets/css/editor.css';
+        $version = (defined('WP_DEBUG') && WP_DEBUG)
+            ? time()
+            : OLO_LOTTIE_VERSION . '-' . (file_exists($editor_js) ? filemtime($editor_js) : 0);
+        $css_version = OLO_LOTTIE_VERSION . '-' . (file_exists($editor_css) ? filemtime($editor_css) : 0);
 
         if ($hook === 'toplevel_page_olo-lottie-editor') {
             wp_enqueue_style(
                 'olo-lottie-editor',
                 OLO_LOTTIE_URL . 'assets/css/editor.css',
                 [],
-                $version
+                $css_version
             );
 
             wp_enqueue_script(
@@ -85,12 +91,13 @@ class Olo_Lottie_Admin {
         }
         echo '<style>
             html, body, #wpwrap { overflow: hidden !important; height: 100vh !important; }
-            #wpcontent { overflow: hidden !important; padding: 0 !important; }
-            #wpbody { overflow: hidden !important; padding: 0 !important; margin: 0 !important; }
-            #wpbody-content { overflow: hidden !important; padding: 0 !important; margin: 0 !important; float: none !important; }
-            #wpcontent, #wpbody, #wpbody-content { height: calc(100vh - 32px) !important; }
+            #wpcontent { overflow: hidden !important; padding: 0 !important; height: calc(100vh - 32px) !important; }
+            #wpbody { overflow: hidden !important; padding: 0 !important; margin: 0 !important; height: 100% !important; }
+            #wpbody-content { overflow: hidden !important; padding: 0 !important; margin: 0 !important; float: none !important; height: 100% !important; }
             #wpfooter { display: none !important; }
-            .olo-lottie-wrap { margin: 0 !important; }
+            #screen-meta, #screen-meta-links { display: none !important; }
+            .olo-lottie-wrap { margin: 0 !important; padding: 0 !important; height: 100% !important; width: 100% !important; }
+            .update-nag, .notice, .notice-info { display: none !important; }
         </style>';
     }
 
