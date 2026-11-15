@@ -18,11 +18,11 @@ export default defineConfig({
         entryFileNames: '[name].js',
         chunkFileNames: '[name]-[hash].js',
         assetFileNames: '[name][extname]',
+        globals: {
+          wp: 'wp',
+        },
       },
-      external: ['wp', 'React', 'ReactDOM'],
-      globals: {
-        wp: 'wp',
-      },
+      external: ['wp'],
     },
     sourcemap: true,
   },

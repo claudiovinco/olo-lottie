@@ -2,21 +2,20 @@ import { useEffect } from 'react';
 import { Rect, Circle, Ellipse } from 'fabric';
 import { nextLayerId } from '../utils/layerId';
 
-export default function useSvgImport({ fabricCanvasRef, dispatch }) {
-    // SVG import handler
+export default function useSvgImport({ fabricCanvasRef, dispatch, bus }) {
     useEffect(() => {
-        const handler = (e) => {
+        const off = bus.on('import-svg', ({ svg }) => {
             const canvas = fabricCanvasRef.current;
             if (!canvas) return;
 
             const parser = new DOMParser();
-            const svgDoc = parser.parseFromString(e.detail.svg, 'image/svg+xml');
+            const svgDoc = parser.parseFromString(svg, 'image/svg+xml');
             const elements = svgDoc.querySelectorAll('rect, circle, ellipse, path, polygon, line');
 
             elements.forEach(el => {
                 const id = nextLayerId();
-                let obj;
                 const tag = el.tagName.toLowerCase();
+                let obj = null;
 
                 if (tag === 'rect') {
                     obj = new Rect({
@@ -24,7 +23,7 @@ export default function useSvgImport({ fabricCanvasRef, dispatch }) {
                         top: parseFloat(el.getAttribute('y') || 0),
                         width: parseFloat(el.getAttribute('width') || 100),
                         height: parseFloat(el.getAttribute('height') || 100),
-                        fill: el.getAttribute('fill') || '#89b4fa',
+                        fill: el.getAttribute('fill') || '#7c93ff',
                         stroke: el.getAttribute('stroke') || '',
                         strokeWidth: parseFloat(el.getAttribute('stroke-width') || 0),
                         rx: parseFloat(el.getAttribute('rx') || 0),
@@ -36,7 +35,7 @@ export default function useSvgImport({ fabricCanvasRef, dispatch }) {
                         left: parseFloat(el.getAttribute('cx') || 0) - r,
                         top: parseFloat(el.getAttribute('cy') || 0) - r,
                         radius: r,
-                        fill: el.getAttribute('fill') || '#89b4fa',
+                        fill: el.getAttribute('fill') || '#7c93ff',
                         stroke: el.getAttribute('stroke') || '',
                         strokeWidth: parseFloat(el.getAttribute('stroke-width') || 0),
                     });
@@ -47,7 +46,7 @@ export default function useSvgImport({ fabricCanvasRef, dispatch }) {
                         left: parseFloat(el.getAttribute('cx') || 0) - rx,
                         top: parseFloat(el.getAttribute('cy') || 0) - ry,
                         rx, ry,
-                        fill: el.getAttribute('fill') || '#89b4fa',
+                        fill: el.getAttribute('fill') || '#7c93ff',
                         stroke: el.getAttribute('stroke') || '',
                         strokeWidth: parseFloat(el.getAttribute('stroke-width') || 0),
                     });
@@ -61,17 +60,14 @@ export default function useSvgImport({ fabricCanvasRef, dispatch }) {
                         payload: {
                             id, name: `SVG ${tag}`, type: tag,
                             visible: true, locked: false,
-                            color: el.getAttribute('fill') || '#89b4fa',
+                            color: el.getAttribute('fill') || '#7c93ff',
                             fabricObject: obj,
                         },
                     });
                 }
             });
-
             canvas.renderAll();
-        };
-
-        window.addEventListener('olo-lottie-import-svg', handler);
-        return () => window.removeEventListener('olo-lottie-import-svg', handler);
-    }, []);
+        });
+        return off;
+    }, [bus]);
 }

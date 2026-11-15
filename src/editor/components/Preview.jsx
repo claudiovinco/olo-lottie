@@ -1,6 +1,8 @@
 import React, { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
 import lottie from 'lottie-web';
 import { useEditor } from '../core/EditorContext';
+import Icon from '../ui/Icon';
+import IconButton from '../ui/IconButton';
 
 export default function Preview() {
     const { generateLottie, state, keyframeManager } = useEditor();
@@ -28,22 +30,13 @@ export default function Preview() {
 
     const refreshPreview = useCallback(() => {
         if (!containerRef.current) return;
-
-        if (animRef.current) {
-            animRef.current.pause();
-            animRef.current.destroy();
-            animRef.current = null;
-        }
-
+        if (animRef.current) { animRef.current.pause(); animRef.current.destroy(); animRef.current = null; }
         try {
             const lottieData = generateLottie();
-            if (!lottieData || !lottieData.layers || lottieData.layers.length === 0) return;
-
+            if (!lottieData?.layers?.length) return;
             animRef.current = lottie.loadAnimation({
                 container: containerRef.current,
-                renderer: 'svg',
-                loop: true,
-                autoplay: true,
+                renderer: 'svg', loop: true, autoplay: true,
                 animationData: lottieData,
             });
         } catch (e) {
@@ -51,105 +44,79 @@ export default function Preview() {
         }
     }, [generateLottie]);
 
-    // Subscribe to keyframe changes
     const [kfVersion, setKfVersion] = useState(0);
-    useEffect(() => {
-        return keyframeManager.subscribe(() => setKfVersion(n => n + 1));
-    }, [keyframeManager]);
+    useEffect(() => keyframeManager.subscribe(() => setKfVersion(n => n + 1)), [keyframeManager]);
 
-    // Refresh when layers change (reference changes on any update) or keyframes change
     useEffect(() => {
         if (!visible) return;
-        const timeout = setTimeout(refreshPreview, 300);
-        return () => clearTimeout(timeout);
+        const t = setTimeout(refreshPreview, 300);
+        return () => clearTimeout(t);
     }, [state.layers, state.canvasWidth, state.canvasHeight, kfVersion, visible, refreshPreview]);
 
-    useEffect(() => {
-        return () => {
-            if (animRef.current) {
-                animRef.current.pause();
-                animRef.current.destroy();
-                animRef.current = null;
-            }
-        };
-    }, []);
+    useEffect(() => () => { if (animRef.current) { animRef.current.pause(); animRef.current.destroy(); animRef.current = null; } }, []);
 
     const handleDragStart = useCallback((e) => {
         if (e.button !== 0) return;
         if (e.target.closest('button')) return;
         e.preventDefault();
-
         const startPos = posRef.current;
         if (!startPos) return;
-
         const startMouseX = e.clientX;
         const startMouseY = e.clientY;
         const startX = startPos.x;
         const startY = startPos.y;
         isDraggingRef.current = true;
-
         const onMove = (ev) => {
             if (!isDraggingRef.current) return;
-            posRef.current = {
-                x: startX + (ev.clientX - startMouseX),
-                y: startY + (ev.clientY - startMouseY),
-            };
+            posRef.current = { x: startX + (ev.clientX - startMouseX), y: startY + (ev.clientY - startMouseY) };
             forceRender(n => n + 1);
         };
-
         const onUp = () => {
             isDraggingRef.current = false;
             document.removeEventListener('mousemove', onMove);
             document.removeEventListener('mouseup', onUp);
         };
-
         document.addEventListener('mousemove', onMove);
         document.addEventListener('mouseup', onUp);
     }, []);
 
     const handleResizeStart = useCallback((e) => {
         if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-
+        e.preventDefault(); e.stopPropagation();
         const startX = e.clientX;
         const startY = e.clientY;
         const startW = size.w;
         const startH = size.h;
-        let isResizing = true;
-
+        let resizing = true;
         const onMove = (ev) => {
-            if (!isResizing) return;
-            setSize({
-                w: Math.max(180, startW + (ev.clientX - startX)),
-                h: Math.max(140, startH + (ev.clientY - startY)),
-            });
+            if (!resizing) return;
+            setSize({ w: Math.max(180, startW + (ev.clientX - startX)), h: Math.max(140, startH + (ev.clientY - startY)) });
         };
-
         const onUp = () => {
-            isResizing = false;
+            resizing = false;
             document.removeEventListener('mousemove', onMove);
             document.removeEventListener('mouseup', onUp);
         };
-
         document.addEventListener('mousemove', onMove);
         document.addEventListener('mouseup', onUp);
     }, [size]);
 
     if (!visible) {
         return (
-            <button
+            <IconButton
+                icon="play"
+                label="Show preview"
+                variant="secondary"
+                className="olo-preview-toggle"
                 onClick={() => { posRef.current = null; setVisible(true); }}
-                className="olo-lottie-preview-toggle"
             >
-                Show Preview
-            </button>
+                Preview
+            </IconButton>
         );
     }
 
     const pos = posRef.current;
-    const panelStyle = {
-        position: 'absolute', zIndex: 100,
+    const style = {
         width: size.w, height: size.h,
         left: pos ? pos.x : 'auto',
         top: pos ? pos.y : 'auto',
@@ -157,16 +124,18 @@ export default function Preview() {
     };
 
     return (
-        <div ref={panelRef} className="olo-lottie-preview-panel" style={panelStyle}>
-            <div className="olo-lottie-preview-panel__header" onMouseDown={handleDragStart} style={{ cursor: 'move' }}>
-                <span>Preview</span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                    <button onClick={refreshPreview} title="Refresh" className="olo-lottie-preview-btn">{'\u21BB'}</button>
-                    <button onClick={() => setVisible(false)} title="Close" className="olo-lottie-preview-btn">{'\u2715'}</button>
+        <div ref={panelRef} className="olo-preview-panel" style={style}>
+            <div className="olo-preview-panel__header" onMouseDown={handleDragStart}>
+                <span className="olo-preview-panel__title">
+                    <Icon name="play" size={11} /> Preview
+                </span>
+                <div style={{ display: 'flex', gap: 2 }}>
+                    <IconButton icon="refresh" label="Refresh" size="sm" onClick={refreshPreview} />
+                    <IconButton icon="x" label="Close preview" size="sm" onClick={() => setVisible(false)} />
                 </div>
             </div>
-            <div ref={containerRef} className="olo-lottie-preview-panel__content" />
-            <div onMouseDown={handleResizeStart} className="olo-lottie-preview-panel__resize" />
+            <div ref={containerRef} className="olo-preview-panel__content" />
+            <div onMouseDown={handleResizeStart} className="olo-preview-panel__resize" />
         </div>
     );
 }

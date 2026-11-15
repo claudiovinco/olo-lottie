@@ -1,31 +1,28 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useEditor, isDescendant } from '../core/EditorContext';
+import { useEditor, isDescendant, useSelectedLayer } from '../core/EditorContext';
+import Icon from '../ui/Icon';
+import NumberInput from '../ui/NumberInput';
+import IconButton from '../ui/IconButton';
+import CanvasSizePresets from './CanvasSizePresets';
 
-const OriginPointGrid = React.memo(function OriginPointGrid({ anchorX, anchorY, objWidth, objHeight, onSelect }) {
-    const positions = [
-        { label: 'TL', ax: 0, ay: 0 },
-        { label: 'TC', ax: objWidth / 2, ay: 0 },
-        { label: 'TR', ax: objWidth, ay: 0 },
-        { label: 'ML', ax: 0, ay: objHeight / 2 },
-        { label: 'CC', ax: objWidth / 2, ay: objHeight / 2 },
-        { label: 'MR', ax: objWidth, ay: objHeight / 2 },
-        { label: 'BL', ax: 0, ay: objHeight },
-        { label: 'BC', ax: objWidth / 2, ay: objHeight },
-        { label: 'BR', ax: objWidth, ay: objHeight },
-    ];
+const ORIGIN_POINTS = [
+    { label: 'TL', ax: 0, ay: 0 }, { label: 'TC', ax: 0.5, ay: 0 }, { label: 'TR', ax: 1, ay: 0 },
+    { label: 'ML', ax: 0, ay: 0.5 }, { label: 'CC', ax: 0.5, ay: 0.5 }, { label: 'MR', ax: 1, ay: 0.5 },
+    { label: 'BL', ax: 0, ay: 1 }, { label: 'BC', ax: 0.5, ay: 1 }, { label: 'BR', ax: 1, ay: 1 },
+];
 
-    const isActive = (pos) => Math.abs((anchorX || 0) - pos.ax) < 2 && Math.abs((anchorY || 0) - pos.ay) < 2;
-
+const OriginGrid = React.memo(function OriginGrid({ anchorX, anchorY, objWidth, objHeight, onSelect }) {
+    const isActive = (p) => Math.abs((anchorX || 0) - p.ax * objWidth) < 2 && Math.abs((anchorY || 0) - p.ay * objHeight) < 2;
     return (
-        <div className="olo-lottie-origin-grid">
-            {positions.map((pos) => (
+        <div className="olo-origin-grid">
+            {ORIGIN_POINTS.map(p => (
                 <button
-                    key={pos.label}
-                    onClick={() => onSelect(Math.round(pos.ax), Math.round(pos.ay))}
-                    title={pos.label}
-                    className={`olo-lottie-origin-grid__btn ${isActive(pos) ? 'olo-lottie-origin-grid__btn--active' : ''}`}
+                    key={p.label}
+                    onClick={() => onSelect(Math.round(p.ax * objWidth), Math.round(p.ay * objHeight))}
+                    title={p.label}
+                    className={`olo-origin-grid__btn ${isActive(p) ? 'olo-origin-grid__btn--active' : ''}`}
                 >
-                    <span className={`olo-lottie-origin-grid__dot ${isActive(pos) ? 'olo-lottie-origin-grid__dot--active' : ''}`} />
+                    <span className="olo-origin-grid__dot" />
                 </button>
             ))}
         </div>
@@ -36,8 +33,8 @@ const KfBtn = React.memo(function KfBtn({ layerId, property, currentFrame, keyfr
     const hasKf = keyframeManager.hasKeyframeAt(layerId, property, currentFrame);
     return (
         <button
-            className={`olo-lottie-keyframe-btn ${hasKf ? 'olo-lottie-keyframe-btn--active' : ''}`}
-            onClick={() => { hasKf ? keyframeManager.removeKeyframe(layerId, property, currentFrame) : addKeyframeForProp(property); }}
+            className={`olo-keyframe-btn ${hasKf ? 'olo-keyframe-btn--active' : ''}`}
+            onClick={() => hasKf ? keyframeManager.removeKeyframe(layerId, property, currentFrame) : addKeyframeForProp(property)}
             title={hasKf ? 'Remove keyframe' : 'Add keyframe'}
         />
     );
@@ -55,24 +52,38 @@ function getPropsFromObj(obj) {
         rawHeight: obj.height || 0,
         angle: Math.round(obj.angle || 0),
         opacity: Math.round((obj.opacity ?? 1) * 100),
-        fill: obj.fill || '#000000',
-        stroke: obj.stroke || '',
+        fill: typeof obj.fill === 'string' ? obj.fill : '#000000',
+        stroke: typeof obj.stroke === 'string' ? obj.stroke : '',
         strokeWidth: obj.strokeWidth || 0,
         rx: obj.rx || 0,
     };
 }
 
+function Section({ title, defaultOpen = true, children, action }) {
+    const [open, setOpen] = useState(defaultOpen);
+    return (
+        <div className="olo-props__section">
+            <div className="olo-props__section-title">
+                <span style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }} onClick={() => setOpen(o => !o)}>
+                    <Icon name={open ? 'chevron-down' : 'chevron-right'} size={10} />
+                    {title}
+                </span>
+                {action}
+            </div>
+            {open && children}
+        </div>
+    );
+}
+
 export default function PropertyPanel() {
-    const { state, dispatch, fabricCanvasRef, keyframeManager } = useEditor();
+    const { state, dispatch, fabricCanvasRef, keyframeManager, bus } = useEditor();
     const [props, setProps] = useState({});
     const [lockScale, setLockScale] = useState(true);
-
-    const selectedLayer = state.layers.find(l => l.id === state.selectedLayerId);
+    const selectedLayer = useSelectedLayer();
 
     useEffect(() => {
-        const handler = (e) => {
-            const color = e.detail?.color;
-            if (!color || !selectedLayer?.fabricObject) return;
+        const off = bus.on('eyedropper', ({ color }) => {
+            if (!selectedLayer?.fabricObject) return;
             const obj = selectedLayer.fabricObject;
             obj.set('fill', color);
             obj.setCoords();
@@ -80,10 +91,9 @@ export default function PropertyPanel() {
             setProps(p => ({ ...p, fill: color }));
             dispatch({ type: 'UPDATE_LAYER', payload: { id: selectedLayer.id, fabricObject: obj } });
             dispatch({ type: 'SET_TOOL', payload: 'select' });
-        };
-        window.addEventListener('olo-lottie-eyedropper', handler);
-        return () => window.removeEventListener('olo-lottie-eyedropper', handler);
-    }, [selectedLayer, dispatch, fabricCanvasRef]);
+        });
+        return off;
+    }, [selectedLayer, dispatch, fabricCanvasRef, bus]);
 
     useEffect(() => {
         if (!selectedLayer?.fabricObject) { setProps({}); return; }
@@ -94,13 +104,12 @@ export default function PropertyPanel() {
         const canvas = fabricCanvasRef.current;
         if (!canvas || !selectedLayer?.fabricObject) return;
         const obj = selectedLayer.fabricObject;
-
         if (key === 'width') {
-            const newScaleX = value / obj.width;
+            const newScaleX = obj.width ? value / obj.width : 1;
             obj.set('scaleX', newScaleX);
             if (lockScale) obj.set('scaleY', newScaleX);
         } else if (key === 'height') {
-            const newScaleY = value / obj.height;
+            const newScaleY = obj.height ? value / obj.height : 1;
             obj.set('scaleY', newScaleY);
             if (lockScale) obj.set('scaleX', newScaleY);
         } else if (key === 'scaleXPct') {
@@ -117,7 +126,6 @@ export default function PropertyPanel() {
         } else {
             obj.set(key, value);
         }
-
         obj.setCoords();
         canvas.renderAll();
         setProps(getPropsFromObj(obj));
@@ -143,111 +151,92 @@ export default function PropertyPanel() {
 
     if (!selectedLayer) {
         return (
-            <div className="olo-lottie-properties">
-                <div className="olo-lottie-panel__header"><span>Properties</span></div>
-                <div className="olo-lottie-properties__empty">Select a layer to see its properties.</div>
-                <div className="olo-lottie-prop-group">
-                    <div className="olo-lottie-prop-group__title">Canvas</div>
-                    <div className="olo-lottie-prop-row">
-                        <label>W</label>
-                        <input type="number" value={state.canvasWidth} onChange={e => dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: parseInt(e.target.value) || 800, height: state.canvasHeight } })} />
-                    </div>
-                    <div className="olo-lottie-prop-row">
-                        <label>H</label>
-                        <input type="number" value={state.canvasHeight} onChange={e => dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: state.canvasWidth, height: parseInt(e.target.value) || 600 } })} />
-                    </div>
-                    <div className="olo-lottie-prop-row">
-                        <label>FPS</label>
-                        <input type="number" value={state.fps} min={1} max={120} onChange={e => { const fps = Math.min(120, Math.max(1, parseInt(e.target.value) || 30)); dispatch({ type: 'SET_FPS', payload: fps }); keyframeManager.setFps(fps); }} />
-                    </div>
-                    <div className="olo-lottie-prop-row">
-                        <label>Dur</label>
-                        <input type="number" value={state.duration} min={0.5} max={60} step={0.5} onChange={e => { const dur = Math.min(60, Math.max(0.5, parseFloat(e.target.value) || 3)); dispatch({ type: 'SET_DURATION', payload: dur }); keyframeManager.setDuration(dur); }} />
-                        <span className="olo-lottie-prop-unit">sec</span>
-                    </div>
+            <div className="olo-panel__body">
+                <div className="olo-empty">
+                    <div className="olo-empty__icon"><Icon name="sliders" size={28} /></div>
+                    Seleziona un layer per modificarne le proprietà.
                 </div>
+
+                <Section title="Document" action={
+                    <CanvasSizePresets onSelect={(w, h) => dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: w, height: h } })} />
+                }>
+                    <div className="olo-props__row-2col">
+                        <NumberInput label="W" value={state.canvasWidth} onChange={(v) => dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: v, height: state.canvasHeight } })} min={1} max={10000} />
+                        <NumberInput label="H" value={state.canvasHeight} onChange={(v) => dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: state.canvasWidth, height: v } })} min={1} max={10000} />
+                    </div>
+                    <div className="olo-props__row-2col">
+                        <NumberInput label="FPS" value={state.fps} onChange={(v) => { dispatch({ type: 'SET_FPS', payload: v }); keyframeManager.setFps(v); }} min={1} max={120} />
+                        <NumberInput label="DUR" value={state.duration} onChange={(v) => { dispatch({ type: 'SET_DURATION', payload: v }); keyframeManager.setDuration(v); }} min={0.1} max={300} step={0.5} precision={1} suffix="s" />
+                    </div>
+                </Section>
             </div>
         );
     }
 
-    const setOriginPoint = (ax, ay) => {
-        dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: ax, anchorY: ay } });
-    };
-
     const objW = props.width || 100;
     const objH = props.height || 100;
-
     const kfBtnProps = { layerId: selectedLayer.id, currentFrame: state.currentFrame, keyframeManager, addKeyframeForProp };
 
     return (
-        <div className="olo-lottie-properties">
-            <div className="olo-lottie-panel__header"><span>Transform</span></div>
-
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-row">
-                    <label>X</label>
-                    <input type="number" value={props.left ?? 0} onChange={e => updateProp('left', parseFloat(e.target.value))} />
+        <div className="olo-panel__body">
+            <Section title="Transform">
+                <div className="olo-props__row-2col">
+                    <NumberInput label="X" value={props.left} onChange={(v) => updateProp('left', v)} />
+                    <NumberInput label="Y" value={props.top} onChange={(v) => updateProp('top', v)} />
+                </div>
+                <div className="olo-props__row" style={{ marginTop: 4 }}>
                     <KfBtn property="left" {...kfBtnProps} />
-                    <label style={{ marginLeft: 8 }}>Y</label>
-                    <input type="number" value={props.top ?? 0} onChange={e => updateProp('top', parseFloat(e.target.value))} />
+                    <span style={{ flex: 1, fontSize: 10, color: 'var(--olo-text-3)' }}>position</span>
                     <KfBtn property="top" {...kfBtnProps} />
                 </div>
-            </div>
 
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-row">
-                    <label>{'\u2194'}</label>
-                    <input type="number" value={props.scaleXPct ?? 100} onChange={e => updateProp('scaleXPct', parseFloat(e.target.value))} style={{ width: 55 }} />
-                    <span className="olo-lottie-prop-unit">%</span>
-                    <KfBtn property="scaleX" {...kfBtnProps} />
-                    <button onClick={() => setLockScale(!lockScale)} title={lockScale ? 'Unlock proportions' : 'Lock proportions'} className="olo-lottie-scale-lock">
-                        {lockScale ? '\u{1F517}' : '\u{1F513}'}
+                <div className="olo-props__row" style={{ marginTop: 8 }}>
+                    <NumberInput label="W" value={props.scaleXPct} onChange={(v) => updateProp('scaleXPct', v)} suffix="%" style={{ flex: 1 }} />
+                    <button onClick={() => setLockScale(!lockScale)} title={lockScale ? 'Unlock proportions' : 'Lock proportions'} className={`olo-lock-btn ${lockScale ? 'olo-lock-btn--active' : ''}`}>
+                        <Icon name={lockScale ? 'link' : 'unlink'} size={12} />
                     </button>
-                    <label>{'\u2195'}</label>
-                    <input type="number" value={props.scaleYPct ?? 100} onChange={e => updateProp('scaleYPct', parseFloat(e.target.value))} style={{ width: 55 }} />
-                    <span className="olo-lottie-prop-unit">%</span>
+                    <NumberInput label="H" value={props.scaleYPct} onChange={(v) => updateProp('scaleYPct', v)} suffix="%" style={{ flex: 1 }} />
+                </div>
+                <div className="olo-props__row" style={{ marginTop: 4 }}>
+                    <KfBtn property="scaleX" {...kfBtnProps} />
+                    <span style={{ flex: 1, fontSize: 10, color: 'var(--olo-text-3)' }}>scale</span>
                     <KfBtn property="scaleY" {...kfBtnProps} />
                 </div>
-            </div>
 
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-row">
-                    <label>R</label>
-                    <input type="number" value={props.angle ?? 0} onChange={e => updateProp('angle', parseFloat(e.target.value))} style={{ width: 55 }} />
-                    <span className="olo-lottie-prop-unit">{'\u00B0'}</span>
+                <div className="olo-props__row-2col" style={{ marginTop: 8 }}>
+                    <NumberInput label="R" value={props.angle} onChange={(v) => updateProp('angle', v)} suffix="°" />
+                    <NumberInput label="OP" value={props.opacity} onChange={(v) => updateProp('opacity', v)} min={0} max={100} suffix="%" />
+                </div>
+                <div className="olo-props__row" style={{ marginTop: 4 }}>
                     <KfBtn property="angle" {...kfBtnProps} />
-                    <label style={{ marginLeft: 8 }}>Op</label>
-                    <input type="number" value={props.opacity ?? 100} min={0} max={100} onChange={e => updateProp('opacity', parseInt(e.target.value))} style={{ width: 45 }} />
-                    <span className="olo-lottie-prop-unit">%</span>
+                    <span style={{ flex: 1, fontSize: 10, color: 'var(--olo-text-3)' }}>rotation/opacity</span>
                     <KfBtn property="opacity" {...kfBtnProps} />
                 </div>
-            </div>
+            </Section>
 
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-group__title">Origin point</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
-                    <OriginPointGrid anchorX={selectedLayer.anchorX || 0} anchorY={selectedLayer.anchorY || 0} objWidth={objW} objHeight={objH} onSelect={setOriginPoint} />
+            <Section title="Anchor / Origin">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <OriginGrid
+                        anchorX={selectedLayer.anchorX || 0}
+                        anchorY={selectedLayer.anchorY || 0}
+                        objWidth={objW}
+                        objHeight={objH}
+                        onSelect={(ax, ay) => dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: ax, anchorY: ay } })}
+                    />
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <div className="olo-lottie-prop-row" style={{ marginBottom: 0 }}>
-                            <label>X</label>
-                            <input type="number" value={selectedLayer.anchorX || 0} onChange={e => dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: parseFloat(e.target.value) || 0, anchorY: selectedLayer.anchorY || 0 } })} />
-                        </div>
-                        <div className="olo-lottie-prop-row" style={{ marginBottom: 0 }}>
-                            <label>Y</label>
-                            <input type="number" value={selectedLayer.anchorY || 0} onChange={e => dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: selectedLayer.anchorX || 0, anchorY: parseFloat(e.target.value) || 0 } })} />
-                        </div>
+                        <NumberInput label="X" value={selectedLayer.anchorX || 0} onChange={(v) => dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: v, anchorY: selectedLayer.anchorY || 0 } })} />
+                        <NumberInput label="Y" value={selectedLayer.anchorY || 0} onChange={(v) => dispatch({ type: 'SET_ANCHOR', payload: { id: selectedLayer.id, anchorX: selectedLayer.anchorX || 0, anchorY: v } })} />
                     </div>
                 </div>
-            </div>
+            </Section>
 
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-group__title">Hierarchy</div>
-                <div className="olo-lottie-prop-row">
-                    <label>Parent</label>
+            <Section title="Hierarchy">
+                <div className="olo-props__row">
+                    <span style={{ fontSize: 10, color: 'var(--olo-text-3)', width: 40 }}>Parent</span>
                     <select
                         value={selectedLayer.parentId || ''}
-                        onChange={e => dispatch({ type: 'SET_PARENT', payload: { childId: selectedLayer.id, parentId: e.target.value || null } })}
-                        className="olo-lottie-prop-select"
+                        onChange={(e) => dispatch({ type: 'SET_PARENT', payload: { childId: selectedLayer.id, parentId: e.target.value || null } })}
+                        className="olo-select"
                     >
                         <option value="">None</option>
                         {state.layers
@@ -256,28 +245,33 @@ export default function PropertyPanel() {
                         }
                     </select>
                 </div>
-            </div>
+            </Section>
 
-            <div className="olo-lottie-prop-group">
-                <div className="olo-lottie-prop-group__title">Appearance</div>
-                <div className="olo-lottie-prop-row">
-                    <label>Fill</label>
-                    <input type="color" value={props.fill || '#000000'} onChange={e => updateProp('fill', e.target.value)} />
-                    <input type="text" value={props.fill || ''} onChange={e => updateProp('fill', e.target.value)} style={{ flex: 1 }} />
+            <Section title="Appearance">
+                <div className="olo-props__row">
+                    <span style={{ fontSize: 10, color: 'var(--olo-text-3)', width: 32 }}>Fill</span>
+                    <span className="olo-color-swatch">
+                        <span className="olo-color-swatch__preview" style={{ background: props.fill || '#000' }} />
+                        <input type="color" value={props.fill || '#000000'} onChange={(e) => updateProp('fill', e.target.value)} />
+                    </span>
+                    <NumberInput style={{ flex: 1 }} value={parseInt((props.fill || '#000').replace('#', ''), 16) || 0} onChange={() => {}} />
                     <KfBtn property="fill" {...kfBtnProps} />
                 </div>
-                <div className="olo-lottie-prop-row">
-                    <label>Str</label>
-                    <input type="color" value={props.stroke || '#000000'} onChange={e => updateProp('stroke', e.target.value)} />
-                    <input type="number" value={props.strokeWidth ?? 0} min={0} onChange={e => updateProp('strokeWidth', parseFloat(e.target.value))} style={{ width: '50px' }} />
+                <div className="olo-props__row">
+                    <span style={{ fontSize: 10, color: 'var(--olo-text-3)', width: 32 }}>Stroke</span>
+                    <span className="olo-color-swatch">
+                        <span className="olo-color-swatch__preview" style={{ background: props.stroke || 'transparent' }} />
+                        <input type="color" value={props.stroke || '#000000'} onChange={(e) => updateProp('stroke', e.target.value)} />
+                    </span>
+                    <NumberInput value={props.strokeWidth} onChange={(v) => updateProp('strokeWidth', v)} min={0} max={50} style={{ flex: 1 }} />
                 </div>
                 {selectedLayer.type === 'rect' && (
-                    <div className="olo-lottie-prop-row">
-                        <label>Rx</label>
-                        <input type="number" value={props.rx ?? 0} min={0} onChange={e => updateProp('rx', parseFloat(e.target.value))} />
+                    <div className="olo-props__row">
+                        <span style={{ fontSize: 10, color: 'var(--olo-text-3)', width: 40 }}>Radius</span>
+                        <NumberInput value={props.rx} onChange={(v) => updateProp('rx', v)} min={0} max={200} style={{ flex: 1 }} />
                     </div>
                 )}
-            </div>
+            </Section>
         </div>
     );
 }

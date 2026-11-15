@@ -1,13 +1,21 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { useEditor } from '../core/EditorContext';
+import Icon from '../ui/Icon';
+import IconButton from '../ui/IconButton';
+
+const TYPE_ICON = {
+    rect: 'square', ellipse: 'circle', circle: 'circle',
+    star: 'star', polygon: 'hexagon', triangle: 'triangle',
+    line: 'minus', arrow: 'arrow-right',
+    path: 'pen-tool', text: 'type', 'i-text': 'type',
+};
 
 function buildLayerTree(layers) {
     const childrenMap = {};
     const roots = [];
     layers.forEach(l => {
-        if (!l.parentId) {
-            roots.push(l);
-        } else {
+        if (!l.parentId) roots.push(l);
+        else {
             if (!childrenMap[l.parentId]) childrenMap[l.parentId] = [];
             childrenMap[l.parentId].push(l);
         }
@@ -15,10 +23,13 @@ function buildLayerTree(layers) {
     return { roots: roots.reverse(), childrenMap };
 }
 
-const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, selectedLayerId, dispatch, fabricCanvasRef, keyframeManager, handleSelect, handleDelete, handleRename, dragState, setDragState }) {
+const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, selectedIds, dispatch, handleSelect, handleDelete, handleRename, dragState, setDragState }) {
     const children = (childrenMap[layer.id] || []).slice().reverse();
-    const isSelected = selectedLayerId === layer.id;
+    const isSelected = selectedIds.includes(layer.id);
     const isDragOver = dragState.overId === layer.id;
+    const visible = layer.visible !== false;
+    const locked = !!layer.locked;
+    const typeIcon = TYPE_ICON[layer.type] || 'box-select';
 
     const onDragStart = useCallback((e) => {
         e.stopPropagation();
@@ -47,27 +58,30 @@ const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, sel
         setDragState({ dragId: null, overId: null });
     }, [layer.id, dispatch, setDragState]);
 
+    const cls = [
+        'olo-layer',
+        isSelected && 'olo-layer--selected',
+        isDragOver && 'olo-layer--drag-over',
+        locked && 'olo-layer--locked',
+        !visible && 'olo-layer--hidden',
+    ].filter(Boolean).join(' ');
+
     return (
         <>
             <div
-                className={`olo-lottie-layer ${isSelected ? 'olo-lottie-layer--selected' : ''}`}
-                style={{
-                    paddingLeft: 8 + depth * 16,
-                    borderLeft: isDragOver ? '2px solid var(--olo-accent-blue, #89b4fa)' : '2px solid transparent',
-                }}
-                onClick={() => handleSelect(layer.id)}
+                className={cls}
+                style={{ paddingLeft: 8 + depth * 14 }}
+                onClick={(e) => handleSelect(layer.id, e.shiftKey || e.ctrlKey || e.metaKey)}
                 draggable
                 onDragStart={onDragStart}
                 onDragOver={onDragOver}
                 onDragLeave={onDragLeave}
                 onDrop={onDrop}
             >
-                {depth > 0 && (
-                    <span className="olo-lottie-layer__indent">{'\u2514'}</span>
-                )}
-                <div className="olo-lottie-layer__color" style={{ background: layer.color || '#89b4fa' }} />
+                <span className="olo-layer__icon"><Icon name={typeIcon} size={12} /></span>
+                <span className="olo-layer__color" style={{ background: layer.color || '#7c93ff' }} />
                 <span
-                    className="olo-lottie-layer__name"
+                    className="olo-layer__name"
                     onDoubleClick={(e) => {
                         const el = e.target;
                         el.contentEditable = true;
@@ -86,35 +100,36 @@ const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, sel
                 >
                     {layer.name}
                 </span>
-                <div className="olo-lottie-layer__actions">
+                <div className="olo-layer__actions">
                     <button
+                        className="olo-lock-btn"
                         onClick={(e) => { e.stopPropagation(); dispatch({ type: 'TOGGLE_LAYER_VISIBILITY', payload: layer.id }); }}
-                        title={layer.visible !== false ? 'Hide' : 'Show'}
-                        style={{ opacity: layer.visible !== false ? 1 : 0.4 }}
+                        title={visible ? 'Hide' : 'Show'}
                     >
-                        {layer.visible !== false ? '\u{1F441}' : '\u{1F6AB}'}
+                        <Icon name={visible ? 'eye' : 'eye-off'} size={12} />
                     </button>
                     <button
+                        className="olo-lock-btn"
                         onClick={(e) => { e.stopPropagation(); dispatch({ type: 'TOGGLE_LAYER_LOCK', payload: layer.id }); }}
-                        title={layer.locked ? 'Unlock' : 'Lock'}
+                        title={locked ? 'Unlock' : 'Lock'}
                     >
-                        {layer.locked ? '\u{1F512}' : '\u{1F513}'}
+                        <Icon name={locked ? 'lock' : 'unlock'} size={12} />
                     </button>
                     {layer.parentId && (
                         <button
+                            className="olo-lock-btn"
                             onClick={(e) => { e.stopPropagation(); dispatch({ type: 'SET_PARENT', payload: { childId: layer.id, parentId: null } }); }}
-                            title="Unparent"
-                            className="olo-lottie-layer__unparent"
+                            title="Detach from parent"
                         >
-                            {'\u2197'}
+                            <Icon name="unlink" size={12} />
                         </button>
                     )}
                     <button
+                        className="olo-lock-btn olo-iconbtn--danger"
                         onClick={(e) => { e.stopPropagation(); handleDelete(layer.id); }}
                         title="Delete"
-                        className="olo-lottie-layer__delete"
                     >
-                        {'\u2715'}
+                        <Icon name="trash" size={12} />
                     </button>
                 </div>
             </div>
@@ -124,10 +139,8 @@ const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, sel
                     layer={child}
                     depth={depth + 1}
                     childrenMap={childrenMap}
-                    selectedLayerId={selectedLayerId}
+                    selectedIds={selectedIds}
                     dispatch={dispatch}
-                    fabricCanvasRef={fabricCanvasRef}
-                    keyframeManager={keyframeManager}
                     handleSelect={handleSelect}
                     handleDelete={handleDelete}
                     handleRename={handleRename}
@@ -137,34 +150,33 @@ const LayerItem = React.memo(function LayerItem({ layer, depth, childrenMap, sel
             ))}
         </>
     );
-}, (prev, next) => {
-    return prev.layer === next.layer
-        && prev.depth === next.depth
-        && prev.childrenMap === next.childrenMap
-        && prev.selectedLayerId === next.selectedLayerId
-        && prev.dragState === next.dragState;
 });
 
 export default function LayerPanel() {
     const { state, dispatch, fabricCanvasRef, keyframeManager } = useEditor();
     const [dragState, setDragState] = useState({ dragId: null, overId: null });
+    const [search, setSearch] = useState('');
 
-    const handleSelect = useCallback((layerId) => {
-        dispatch({ type: 'SELECT_LAYER', payload: layerId });
+    const handleSelect = useCallback((layerId, additive) => {
         const canvas = fabricCanvasRef.current;
-        if (!canvas) return;
-        const layer = state.layers.find(l => l.id === layerId);
-        if (layer?.fabricObject) {
-            canvas.setActiveObject(layer.fabricObject);
-            canvas.renderAll();
+        if (additive) {
+            dispatch({ type: 'TOGGLE_IN_SELECTION', payload: layerId });
+        } else {
+            dispatch({ type: 'SELECT_LAYER', payload: layerId });
+            if (canvas) {
+                const layer = state.layers.find(l => l.id === layerId);
+                if (layer?.fabricObject) {
+                    canvas.setActiveObject(layer.fabricObject);
+                    canvas.renderAll();
+                }
+            }
         }
     }, [state.layers, dispatch, fabricCanvasRef]);
 
     const handleDelete = useCallback((layerId) => {
         const canvas = fabricCanvasRef.current;
-        if (!canvas) return;
         const layer = state.layers.find(l => l.id === layerId);
-        if (layer?.fabricObject) {
+        if (canvas && layer?.fabricObject) {
             canvas.remove(layer.fabricObject);
             canvas.renderAll();
         }
@@ -176,48 +188,63 @@ export default function LayerPanel() {
         dispatch({ type: 'UPDATE_LAYER', payload: { id: layerId, name } });
     }, [dispatch]);
 
-    const { roots, childrenMap } = useMemo(() => buildLayerTree(state.layers), [state.layers]);
+    const filteredLayers = useMemo(() => {
+        if (!search.trim()) return state.layers;
+        const q = search.toLowerCase();
+        return state.layers.filter(l => (l.name || '').toLowerCase().includes(q) || (l.type || '').toLowerCase().includes(q));
+    }, [state.layers, search]);
+
+    const { roots, childrenMap } = useMemo(() => buildLayerTree(filteredLayers), [filteredLayers]);
 
     const onPanelDragOver = useCallback((e) => {
         e.preventDefault();
-        setDragState(s => ({ ...s, overId: '__root__' }));
     }, []);
 
     const onPanelDrop = useCallback((e) => {
         e.preventDefault();
         const childId = e.dataTransfer.getData('text/plain');
-        if (childId) {
-            dispatch({ type: 'SET_PARENT', payload: { childId, parentId: null } });
-        }
+        if (childId) dispatch({ type: 'SET_PARENT', payload: { childId, parentId: null } });
         setDragState({ dragId: null, overId: null });
     }, [dispatch]);
 
     return (
-        <div className="olo-lottie-layers">
-            <div className="olo-lottie-panel__header"><span>Layers</span></div>
-            <div className="olo-lottie-layers__list" onDragOver={onPanelDragOver} onDrop={onPanelDrop}>
-                {state.layers.length === 0 && (
-                    <div className="olo-lottie-layers__empty">
-                        No layers yet.<br />Use the toolbar to add shapes.
-                    </div>
-                )}
-                {roots.map(layer => (
-                    <LayerItem
-                        key={layer.id}
-                        layer={layer}
-                        depth={0}
-                        childrenMap={childrenMap}
-                        selectedLayerId={state.selectedLayerId}
-                        dispatch={dispatch}
-                        fabricCanvasRef={fabricCanvasRef}
-                        keyframeManager={keyframeManager}
-                        handleSelect={handleSelect}
-                        handleDelete={handleDelete}
-                        handleRename={handleRename}
-                        dragState={dragState}
-                        setDragState={setDragState}
+        <div className="olo-panel__body" style={{ display: 'flex', flexDirection: 'column' }}>
+            <div className="olo-layers__toolbar">
+                <div className="olo-layers__search">
+                    <Icon name="search" size={12} />
+                    <input
+                        type="text"
+                        placeholder="Search layers…"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
                     />
-                ))}
+                </div>
+            </div>
+            <div className="olo-layers__list" onDragOver={onPanelDragOver} onDrop={onPanelDrop} style={{ flex: 1, overflowY: 'auto' }}>
+                {state.layers.length === 0 ? (
+                    <div className="olo-empty">
+                        <div className="olo-empty__icon"><Icon name="layers" size={28} /></div>
+                        Nessun layer.<br />Usa la toolbar per disegnare.
+                    </div>
+                ) : roots.length === 0 ? (
+                    <div className="olo-empty">Nessun risultato</div>
+                ) : (
+                    roots.map(layer => (
+                        <LayerItem
+                            key={layer.id}
+                            layer={layer}
+                            depth={0}
+                            childrenMap={childrenMap}
+                            selectedIds={state.selectedLayerIds}
+                            dispatch={dispatch}
+                            handleSelect={handleSelect}
+                            handleDelete={handleDelete}
+                            handleRename={handleRename}
+                            dragState={dragState}
+                            setDragState={setDragState}
+                        />
+                    ))
+                )}
             </div>
         </div>
     );

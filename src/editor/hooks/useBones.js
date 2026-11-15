@@ -1,12 +1,18 @@
 import { useEffect } from 'react';
 
 export default function useBones({ bonesCanvasRef, bonesDrawRef, state }) {
-    // Redraw bones overlay when state changes
     useEffect(() => {
         if (bonesDrawRef.current) bonesDrawRef.current();
-    }, [state.layers, state.showBones, state.selectedLayerId, state.currentFrame]);
+    }, [
+        state.layers,
+        state.showBones,
+        state.selectedLayerIds,
+        state.currentFrame,
+        state.showGrid,
+        state.gridSize,
+        state.showOnionSkin,
+    ]);
 
-    // Sync bones canvas size with parent area (covers full visible region)
     useEffect(() => {
         if (bonesCanvasRef.current) {
             const parent = bonesCanvasRef.current.parentElement;

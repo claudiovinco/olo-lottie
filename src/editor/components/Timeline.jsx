@@ -1,68 +1,79 @@
-import React, { useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useRef, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { useEditor } from '../core/EditorContext';
+import Icon from '../ui/Icon';
+import IconButton from '../ui/IconButton';
 
-const TRACK_HEIGHT = 28;
+const TRACK_HEIGHT = 26;
 const RULER_HEIGHT = 24;
-const FRAME_WIDTH = 8;
+const FRAME_WIDTH_MIN = 3;
+const FRAME_WIDTH_MAX = 30;
+
+const ANIMATABLE = ['left', 'top', 'scaleX', 'scaleY', 'angle', 'opacity', 'fill'];
+const LABELS = {
+    left: 'Position X', top: 'Position Y',
+    scaleX: 'Scale X', scaleY: 'Scale Y',
+    angle: 'Rotation', opacity: 'Opacity', fill: 'Fill',
+};
 
 export default function Timeline() {
     const { state, dispatch, keyframeManager } = useEditor();
     const tracksRef = useRef(null);
-    const animFrameRef = useRef(null);
+    const rafRef = useRef(null);
     const currentFrameRef = useRef(state.currentFrame);
 
     const totalFrames = Math.round(state.fps * state.duration);
-    const totalFramesRef = useRef(totalFrames);
-    const timelineWidth = totalFrames * FRAME_WIDTH;
+    const totalRef = useRef(totalFrames);
+    const [zoom, setZoom] = React.useState(8); // pixels per frame
+    const timelineWidth = totalFrames * zoom;
 
     useEffect(() => { currentFrameRef.current = state.currentFrame; }, [state.currentFrame]);
-    useEffect(() => { totalFramesRef.current = totalFrames; }, [totalFrames]);
+    useEffect(() => { totalRef.current = totalFrames; }, [totalFrames]);
 
-    // Subscribe to keyframe changes via useSyncExternalStore
     const kfVersion = useSyncExternalStore(
         useCallback(cb => keyframeManager.subscribe(cb), [keyframeManager]),
         useCallback(() => keyframeManager.getSnapshotVersion(), [keyframeManager])
     );
 
-    // Playback loop
     useEffect(() => {
         if (!state.isPlaying) {
-            if (animFrameRef.current) {
-                cancelAnimationFrame(animFrameRef.current);
-                animFrameRef.current = null;
-            }
+            if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
             return;
         }
-
         let lastTime = performance.now();
         const frameDuration = 1000 / state.fps;
-
         const tick = (now) => {
             const delta = now - lastTime;
             if (delta >= frameDuration) {
                 lastTime = now - (delta % frameDuration);
                 const next = currentFrameRef.current + 1;
-                dispatch({ type: 'SET_FRAME', payload: next > totalFramesRef.current ? 0 : next });
+                if (next > totalRef.current) {
+                    if (state.playbackLoop) {
+                        dispatch({ type: 'SET_FRAME', payload: 0 });
+                    } else {
+                        dispatch({ type: 'SET_PLAYING', payload: false });
+                        return;
+                    }
+                } else {
+                    dispatch({ type: 'SET_FRAME', payload: next });
+                }
             }
-            animFrameRef.current = requestAnimationFrame(tick);
+            rafRef.current = requestAnimationFrame(tick);
         };
-
-        animFrameRef.current = requestAnimationFrame(tick);
-        return () => { if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current); };
-    }, [state.isPlaying, state.fps, dispatch]);
+        rafRef.current = requestAnimationFrame(tick);
+        return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
+    }, [state.isPlaying, state.fps, state.playbackLoop, dispatch]);
 
     const handleRulerClick = useCallback((e) => {
         const rect = e.currentTarget.getBoundingClientRect();
-        const x = e.clientX - rect.left + (tracksRef.current?.scrollLeft || 0);
-        const frame = Math.round(x / FRAME_WIDTH);
+        const x = e.clientX - rect.left;
+        const frame = Math.round(x / zoom);
         dispatch({ type: 'SET_FRAME', payload: Math.max(0, Math.min(frame, totalFrames)) });
-    }, [totalFrames, dispatch]);
+    }, [zoom, totalFrames, dispatch]);
 
     const handleTrackClick = useCallback((e, layerId, property) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const x = e.clientX - rect.left;
-        const frame = Math.round(x / FRAME_WIDTH);
-
+        const frame = Math.round(x / zoom);
         if (keyframeManager.hasKeyframeAt(layerId, property, frame)) {
             keyframeManager.removeKeyframe(layerId, property, frame);
         } else {
@@ -83,7 +94,7 @@ export default function Timeline() {
             keyframeManager.addKeyframe(layerId, property, frame, value);
         }
         dispatch({ type: 'SET_FRAME', payload: frame });
-    }, [keyframeManager, state.layers, dispatch]);
+    }, [keyframeManager, state.layers, zoom, dispatch]);
 
     const formatTime = useCallback((frame) => {
         const seconds = frame / state.fps;
@@ -93,63 +104,67 @@ export default function Timeline() {
         return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
     }, [state.fps]);
 
-    const animatableProps = ['left', 'top', 'scaleX', 'scaleY', 'angle', 'opacity', 'fill'];
-    const propLabels = {
-        left: 'Position X', top: 'Position Y',
-        scaleX: 'Scale X', scaleY: 'Scale Y',
-        angle: 'Rotation', opacity: 'Opacity', fill: 'Fill Color',
-    };
-
     return (
-        <div className="olo-lottie-timeline">
-            <div className="olo-lottie-timeline__controls">
-                <button onClick={() => dispatch({ type: 'SET_FRAME', payload: 0 })} title="Go to start">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6,6H8V18H6V6M9.5,12L18,18V6L9.5,12Z" /></svg>
-                </button>
-                <button onClick={() => dispatch({ type: 'SET_FRAME', payload: Math.max(0, state.currentFrame - 1) })} title="Previous frame">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z" /></svg>
-                </button>
-                <button
-                    className={state.isPlaying ? 'playing' : ''}
-                    onClick={() => dispatch({ type: 'SET_PLAYING', payload: !state.isPlaying })}
-                    title={state.isPlaying ? 'Pause' : 'Play'}
+        <div className="olo-timeline">
+            <div className="olo-timeline__transport">
+                <IconButton icon="skip-back" label="Go to start" onClick={() => dispatch({ type: 'SET_FRAME', payload: 0 })} />
+                <IconButton icon="step-back" label="Previous frame ([)" onClick={() => dispatch({ type: 'PREV_FRAME' })} />
+                <IconButton
+                    icon={state.isPlaying ? 'pause' : 'play'}
+                    label={state.isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                    onClick={() => dispatch({ type: 'TOGGLE_PLAYBACK' })}
+                    variant={state.isPlaying ? 'secondary' : 'primary'}
+                />
+                <IconButton icon="step-forward" label="Next frame (])" onClick={() => dispatch({ type: 'NEXT_FRAME' })} />
+                <IconButton icon="skip-forward" label="Go to end" onClick={() => dispatch({ type: 'SET_FRAME', payload: totalFrames })} />
+
+                <IconButton
+                    icon="refresh"
+                    label={state.playbackLoop ? 'Disable loop' : 'Enable loop'}
+                    active={state.playbackLoop}
+                    onClick={() => dispatch({ type: 'TOGGLE_LOOP' })}
+                />
+
+                <div className="olo-timeline__transport-spacer" />
+
+                <IconButton
+                    icon="diamond"
+                    label={state.autoKeyframe ? 'Auto-keyframe ON' : 'Auto-keyframe OFF'}
+                    active={state.autoKeyframe}
+                    onClick={() => dispatch({ type: 'TOGGLE_AUTO_KEYFRAME' })}
                 >
-                    {state.isPlaying ? (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M14,19H18V5H14M6,19H10V5H6V19Z" /></svg>
-                    ) : (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8,5.14V19.14L19,12.14L8,5.14Z" /></svg>
-                    )}
-                </button>
-                <button onClick={() => dispatch({ type: 'SET_FRAME', payload: Math.min(totalFrames, state.currentFrame + 1) })} title="Next frame">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" /></svg>
-                </button>
-                <button onClick={() => dispatch({ type: 'SET_FRAME', payload: totalFrames })} title="Go to end">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z" /></svg>
-                </button>
-                <span className="olo-lottie-timeline__time">
-                    {formatTime(state.currentFrame)} / {formatTime(totalFrames)}
+                    {state.autoKeyframe ? 'Rec ON' : 'Rec'}
+                </IconButton>
+
+                <span className="olo-timeline__time">
+                    {formatTime(state.currentFrame)}
+                    <span className="olo-timeline__time-frame">/ {formatTime(totalFrames)}</span>
                 </span>
-                <span className="olo-lottie-timeline__frame">Frame {state.currentFrame}</span>
+
+                <div className="olo-timeline__zoom">
+                    <IconButton icon="magnify-minus" label="Zoom out timeline" size="sm" onClick={() => setZoom(z => Math.max(FRAME_WIDTH_MIN, z - 2))} />
+                    <IconButton icon="magnify-plus" label="Zoom in timeline" size="sm" onClick={() => setZoom(z => Math.min(FRAME_WIDTH_MAX, z + 2))} />
+                </div>
             </div>
 
-            <div className="olo-lottie-timeline__content">
-                <div className="olo-lottie-timeline__labels">
-                    <div style={{ height: RULER_HEIGHT, borderBottom: '1px solid var(--olo-border, #313244)' }} />
+            <div className="olo-timeline__content">
+                <div className="olo-timeline__labels">
+                    <div style={{ height: RULER_HEIGHT, borderBottom: '1px solid var(--olo-border-1)' }} />
                     {state.layers.map(layer => (
                         <React.Fragment key={layer.id}>
                             <div
-                                className={`olo-lottie-timeline__label ${state.selectedLayerId === layer.id ? 'olo-lottie-timeline__label--selected' : ''}`}
+                                className={`olo-timeline__label ${state.selectedLayerIds.includes(layer.id) ? 'olo-timeline__label--selected' : ''}`}
                                 onClick={() => dispatch({ type: 'SELECT_LAYER', payload: layer.id })}
                             >
-                                <span className="olo-lottie-timeline__label-dot" style={{ background: layer.color || '#89b4fa' }} />
-                                {layer.name}
+                                <span className="olo-timeline__label-dot" style={{ background: layer.color || '#7c93ff' }} />
+                                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{layer.name}</span>
                             </div>
-                            {state.selectedLayerId === layer.id && animatableProps.map(prop => {
+                            {state.selectedLayerIds.includes(layer.id) && ANIMATABLE.map(prop => {
                                 const kfs = keyframeManager.getKeyframes(layer.id, prop);
                                 if (kfs.length === 0) return null;
                                 return (
-                                    <div key={prop} className="olo-lottie-timeline__label olo-lottie-timeline__label--sub">
-                                        {propLabels[prop]}
+                                    <div key={prop} className="olo-timeline__label olo-timeline__label--sub">
+                                        {LABELS[prop]}
                                     </div>
                                 );
                             })}
@@ -157,32 +172,46 @@ export default function Timeline() {
                     ))}
                 </div>
 
-                <div className="olo-lottie-timeline__tracks" ref={tracksRef}>
-                    <div className="olo-lottie-timeline__ruler" style={{ width: timelineWidth }} onClick={handleRulerClick}>
-                        <RulerCanvas width={timelineWidth} height={RULER_HEIGHT} fps={state.fps} totalFrames={totalFrames} />
+                <div className="olo-timeline__tracks" ref={tracksRef}>
+                    <div className="olo-timeline__ruler" style={{ width: Math.max(timelineWidth, 200) }} onClick={handleRulerClick}>
+                        <RulerCanvas width={Math.max(timelineWidth, 200)} height={RULER_HEIGHT} fps={state.fps} totalFrames={totalFrames} zoom={zoom} />
                     </div>
 
                     {state.layers.map(layer => (
                         <React.Fragment key={layer.id}>
-                            <div className="olo-lottie-timeline__track" style={{ width: timelineWidth }} onDoubleClick={(e) => handleTrackClick(e, layer.id, 'left')}>
-                                {animatableProps.map(prop =>
+                            <div
+                                className="olo-timeline__track"
+                                style={{ width: Math.max(timelineWidth, 200) }}
+                                onDoubleClick={(e) => handleTrackClick(e, layer.id, 'left')}
+                            >
+                                {ANIMATABLE.map(prop =>
                                     keyframeManager.getKeyframes(layer.id, prop).map(kf => (
                                         <div
                                             key={`${prop}-${kf.frame}`}
-                                            className={`olo-lottie-keyframe ${state.currentFrame === kf.frame ? 'olo-lottie-keyframe--selected' : ''}`}
-                                            style={{ left: kf.frame * FRAME_WIDTH }}
-                                            title={`${propLabels[prop]}: ${typeof kf.value === 'number' ? kf.value.toFixed(1) : kf.value} @ frame ${kf.frame}`}
+                                            className={`olo-keyframe ${state.currentFrame === kf.frame ? 'olo-keyframe--current' : ''}`}
+                                            style={{ left: kf.frame * zoom }}
+                                            title={`${LABELS[prop]} @ ${kf.frame}`}
                                         />
                                     ))
                                 )}
                             </div>
-                            {state.selectedLayerId === layer.id && animatableProps.map(prop => {
+                            {state.selectedLayerIds.includes(layer.id) && ANIMATABLE.map(prop => {
                                 const kfs = keyframeManager.getKeyframes(layer.id, prop);
                                 if (kfs.length === 0) return null;
                                 return (
-                                    <div key={prop} className="olo-lottie-timeline__track olo-lottie-timeline__track--sub" style={{ width: timelineWidth }} onDoubleClick={(e) => handleTrackClick(e, layer.id, prop)}>
+                                    <div
+                                        key={prop}
+                                        className="olo-timeline__track olo-timeline__track--sub"
+                                        style={{ width: Math.max(timelineWidth, 200) }}
+                                        onDoubleClick={(e) => handleTrackClick(e, layer.id, prop)}
+                                    >
                                         {kfs.map(kf => (
-                                            <div key={kf.frame} className={`olo-lottie-keyframe ${state.currentFrame === kf.frame ? 'olo-lottie-keyframe--selected' : ''}`} style={{ left: kf.frame * FRAME_WIDTH }} />
+                                            <div
+                                                key={kf.frame}
+                                                className={`olo-keyframe ${state.currentFrame === kf.frame ? 'olo-keyframe--current' : ''}`}
+                                                style={{ left: kf.frame * zoom }}
+                                                title={`${kf.value} @ ${kf.frame}`}
+                                            />
                                         ))}
                                     </div>
                                 );
@@ -190,41 +219,45 @@ export default function Timeline() {
                         </React.Fragment>
                     ))}
 
-                    <div className="olo-lottie-timeline__playhead" style={{ left: state.currentFrame * FRAME_WIDTH }} />
+                    <div className="olo-timeline__playhead" style={{ left: state.currentFrame * zoom }} />
                 </div>
             </div>
         </div>
     );
 }
 
-const RulerCanvas = React.memo(function RulerCanvas({ width, height, fps, totalFrames }) {
-    const canvasRef = useRef(null);
-
+const RulerCanvas = React.memo(function RulerCanvas({ width, height, fps, totalFrames, zoom }) {
+    const ref = useRef(null);
     useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        canvas.width = width;
-        canvas.height = height;
-
+        const c = ref.current;
+        if (!c) return;
+        const ctx = c.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        c.width = width * dpr;
+        c.height = height * dpr;
+        c.style.width = `${width}px`;
+        c.style.height = `${height}px`;
+        ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, width, height);
-        ctx.font = '10px monospace';
+        ctx.font = '10px system-ui, sans-serif';
 
+        const labelEvery = zoom >= 12 ? 1 : zoom >= 6 ? 2 : zoom >= 4 ? 4 : 8; // seconds
         for (let i = 0; i <= totalFrames; i++) {
-            const x = i * FRAME_WIDTH;
+            const x = i * zoom;
             if (i % fps === 0) {
-                ctx.fillStyle = '#a6adc8';
-                ctx.fillRect(x, height - 12, 1, 12);
-                ctx.fillText(`${i / fps}s`, x + 3, 10);
-            } else if (i % (fps / 2) === 0) {
-                ctx.fillStyle = '#45475a';
+                const seconds = i / fps;
+                if (seconds % labelEvery === 0) {
+                    ctx.fillStyle = 'rgba(180, 180, 200, 0.8)';
+                    ctx.fillText(`${seconds}s`, x + 3, 11);
+                }
+                ctx.fillStyle = 'rgba(180, 180, 200, 0.5)';
                 ctx.fillRect(x, height - 8, 1, 8);
-            } else if (i % 5 === 0) {
-                ctx.fillStyle = '#313244';
+            } else if (i % Math.max(1, Math.floor(fps / 2)) === 0) {
+                ctx.fillStyle = 'rgba(120, 120, 140, 0.4)';
                 ctx.fillRect(x, height - 5, 1, 5);
             }
         }
-    }, [width, height, fps, totalFrames]);
+    }, [width, height, fps, totalFrames, zoom]);
 
-    return <canvas ref={canvasRef} style={{ width, height, display: 'block' }} />;
+    return <canvas ref={ref} />;
 });

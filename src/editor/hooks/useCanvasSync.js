@@ -2,14 +2,14 @@ import { useEffect } from 'react';
 import { PencilBrush } from 'fabric';
 
 export default function useCanvasSync({ fabricCanvasRef, state, keyframeManager, isUserInteractingRef }) {
-    // Update canvas dimensions
+    // Canvas dimensions
     useEffect(() => {
         const canvas = fabricCanvasRef.current;
         if (!canvas) return;
         canvas.setDimensions({ width: state.canvasWidth, height: state.canvasHeight });
     }, [state.canvasWidth, state.canvasHeight]);
 
-    // Update selection mode based on tool
+    // Tool / cursor / interaction mode
     useEffect(() => {
         const canvas = fabricCanvasRef.current;
         if (!canvas) return;
@@ -19,31 +19,22 @@ export default function useCanvasSync({ fabricCanvasRef, state, keyframeManager,
         canvas.selection = isSelect;
         canvas.isDrawingMode = state.activeTool === 'pencil';
 
-        if (state.activeTool === 'pan') {
-            canvas.defaultCursor = 'grab';
-            canvas.hoverCursor = 'grab';
-        } else if (isEyedropper) {
-            canvas.defaultCursor = 'crosshair';
-            canvas.hoverCursor = 'crosshair';
-        } else if (state.activeTool === 'zoom_in') {
-            canvas.defaultCursor = 'zoom-in';
-            canvas.hoverCursor = 'zoom-in';
-        } else if (state.activeTool === 'zoom_out') {
-            canvas.defaultCursor = 'zoom-out';
-            canvas.hoverCursor = 'zoom-out';
-        } else if (state.activeTool === 'eraser') {
-            canvas.defaultCursor = 'not-allowed';
-            canvas.hoverCursor = 'pointer';
-        } else {
-            canvas.defaultCursor = isSelect ? 'default' : 'crosshair';
-            canvas.hoverCursor = isSelect ? 'move' : 'crosshair';
-        }
+        const cursors = {
+            select: 'default', pan: 'grab', eyedropper: 'crosshair',
+            zoom_in: 'zoom-in', zoom_out: 'zoom-out', eraser: 'not-allowed',
+        };
+        const hovers = {
+            select: 'move', pan: 'grab', eyedropper: 'crosshair',
+            zoom_in: 'zoom-in', zoom_out: 'zoom-out', eraser: 'pointer',
+        };
+        canvas.defaultCursor = cursors[state.activeTool] || 'crosshair';
+        canvas.hoverCursor = hovers[state.activeTool] || 'crosshair';
 
         if (state.activeTool === 'pencil') {
             if (!canvas.freeDrawingBrush || !(canvas.freeDrawingBrush instanceof PencilBrush)) {
                 canvas.freeDrawingBrush = new PencilBrush(canvas);
             }
-            canvas.freeDrawingBrush.color = '#f38ba8';
+            canvas.freeDrawingBrush.color = '#7c93ff';
             canvas.freeDrawingBrush.width = 3;
         }
 
@@ -54,11 +45,10 @@ export default function useCanvasSync({ fabricCanvasRef, state, keyframeManager,
         canvas.renderAll();
     }, [state.activeTool]);
 
-    // Handle layer visibility/lock changes
+    // Layer visibility/lock
     useEffect(() => {
         const canvas = fabricCanvasRef.current;
         if (!canvas) return;
-
         state.layers.forEach(layer => {
             if (layer.fabricObject) {
                 layer.fabricObject.visible = layer.visible !== false;
@@ -69,7 +59,7 @@ export default function useCanvasSync({ fabricCanvasRef, state, keyframeManager,
         canvas.renderAll();
     }, [state.layers, state.activeTool]);
 
-    // Apply keyframe values at current frame (skip while user is dragging)
+    // Apply keyframes at currentFrame (skip while user interacts)
     useEffect(() => {
         const canvas = fabricCanvasRef.current;
         if (!canvas || isUserInteractingRef.current) return;
@@ -77,23 +67,15 @@ export default function useCanvasSync({ fabricCanvasRef, state, keyframeManager,
         state.layers.forEach(layer => {
             const obj = layer.fabricObject;
             if (!obj) return;
-
             const props = ['left', 'top', 'scaleX', 'scaleY', 'angle', 'opacity'];
             props.forEach(prop => {
                 const val = keyframeManager.getValueAtFrame(layer.id, prop, state.currentFrame);
-                if (val !== null) {
-                    obj.set(prop, val);
-                }
+                if (val !== null) obj.set(prop, val);
             });
-
             const fillVal = keyframeManager.getValueAtFrame(layer.id, 'fill', state.currentFrame);
-            if (fillVal !== null) {
-                obj.set('fill', fillVal);
-            }
-
+            if (fillVal !== null) obj.set('fill', fillVal);
             obj.setCoords();
         });
-
         canvas.renderAll();
     }, [state.currentFrame, state.layers]);
 }
