@@ -3,7 +3,8 @@
  * Plugin Name: Olo Lottie
  * Plugin URI: https://olotheme.com
  * Description: Visual Lottie animation editor for WordPress with a Gutenberg block and shortcode.
- * Version: 1.4.1
+ * Version: 1.4.2
+ * Update URI: https://olotheme.com/olo-lottie/
  * Author: Claudio Vinco
  * Author URI: https://clod.eu
  * Text Domain: olo-lottie
@@ -17,7 +18,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('OLO_LOTTIE_VERSION', '1.4.1');
+define('OLO_LOTTIE_VERSION', '1.4.2');
+
+// Aggiornamenti da olotheme.com (1.4.2): OLO Store dice se c'è una versione nuova.
+require_once __DIR__ . '/includes/class-olo-lottie-updater.php';
+Olo_Lottie_Updater::init();
 define('OLO_LOTTIE_PATH', plugin_dir_path(__FILE__));
 define('OLO_LOTTIE_URL', plugin_dir_url(__FILE__));
 
