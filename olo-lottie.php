@@ -5,6 +5,7 @@
  * Description: Visual Lottie animation editor for WordPress with a Gutenberg block and shortcode.
  * Version: 1.4.2
  * Update URI: https://olotheme.com/olo-lottie/
+ * Tested up to: 7.1
  * Author: Claudio Vinco
  * Author URI: https://clod.eu
  * Text Domain: olo-lottie
